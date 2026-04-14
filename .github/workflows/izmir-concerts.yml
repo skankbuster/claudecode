@@ -1,0 +1,67 @@
+name: İzmir Konser Listesi
+
+on:
+  # Her Cuma saat 08:00 İstanbul (05:00 UTC) — otomatik
+  schedule:
+    - cron: "0 5 * * 5"
+
+  # Elle tetikleme (Actions sekmesinden "Run workflow" butonu)
+  workflow_dispatch:
+    inputs:
+      output_format:
+        description: "Çıktı formatı"
+        required: false
+        default: "table"
+        type: choice
+        options:
+          - table
+          - json
+
+jobs:
+  scrape:
+    name: Konser Listesini Çek
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      # 1. Repo'yu klonla
+      - name: Kodu İndir
+        uses: actions/checkout@v4
+
+      # 2. Python kur
+      - name: Python Kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      # 3. Bağımlılıkları yükle (sadece anthropic)
+      - name: Bağımlılıkları Yükle
+        run: pip install anthropic
+
+      # 4. Agent config dosyasını Secret'lardan oluştur
+      - name: Agent Config Oluştur
+        run: |
+          cat > .agent_config.json <<EOF
+          {
+            "agent_id": "${{ secrets.AGENT_ID }}",
+            "agent_version": ${{ secrets.AGENT_VERSION }},
+            "environment_id": "${{ secrets.ENVIRONMENT_ID }}"
+          }
+          EOF
+
+      # 5. Ajanı çalıştır ve sonucu dosyaya kaydet
+      - name: Konser Listesini Çek
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          FORMAT="${{ github.event.inputs.output_format || 'table' }}"
+          python managed_agent_run.py --output "$FORMAT" | tee konserler.txt
+
+      # 6. Sonucu artifact olarak sakla (30 gün)
+      - name: Sonucu Kaydet
+        uses: actions/upload-artifact@v4
+        with:
+          name: izmir-konserler-${{ github.run_id }}
+          path: konserler.txt
+          retention-days: 30
